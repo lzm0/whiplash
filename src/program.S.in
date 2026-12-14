@@ -1,0 +1,7 @@
+// Packed graph metadata and note controls, aligned for int32 and float32 reads.
+.section .data.program,"",@
+.globl program
+.p2align 2
+program:
+.incbin "program.bin"
+.size program, .-program

@@ -1,0 +1,11 @@
+.DS_Store
+__pycache__/
+src/obj/
+src/sc/
+src/.zig-*
+src/*.osc
+src/*.wav
+src/program.S
+web/Whiplash.html
+*.f32
+src/engine.wasm

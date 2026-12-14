@@ -1,0 +1,387 @@
+// GPL-3.0-or-later. Fixed-rate browser host for the Whiplash score.
+// A compact set of SC plugin entry points runs in WebAssembly. There is no
+// audio-file reader, server process, OSC transport or sample bank here.
+#include "SC_Constants.h"
+#include "SC_PlugIn.h"
+#include "Samp.hpp"
+#include <cstdlib>
+#include <cstring>
+
+constexpr int SR = 44100, Q = 64, Channels = 32;
+static InterfaceTable api;
+static World world;
+static RGen generators[64];
+static int touched[Channels];
+alignas(16) static float buses[Channels * Q], output[Channels * 16384];
+struct Plugin {
+    const char *name;
+    size_t bytes;
+    UnitCtorFunc start;
+    UnitDtorFunc stop;
+};
+static Plugin registry[1024];
+static int registered;
+static bool add(const char *name, size_t n, UnitCtorFunc start, UnitDtorFunc stop, uint32) {
+    // Info unit constructors in upstream have an unused second argument,
+    // which a typed WebAssembly call cannot omit.
+    if (!strcmp(name, "SampleRate"))
+        start = [](Unit *u) { u->mOutBuf[0][0] = SR; };
+    if (!strcmp(name, "SampleDur"))
+        start = [](Unit *u) { u->mOutBuf[0][0] = float(1. / SR); };
+    registry[registered++] = {name, n, start, stop};
+    return true;
+}
+static Plugin *findPlugin(const char *s) {
+    for (int i = 0; i < registered; i++)
+        if (!strcmp(s, registry[i].name))
+            return registry + i;
+    return nullptr;
+}
+void IO_Load(InterfaceTable *);
+void LF_Load(InterfaceTable *);
+void Osc_Load(InterfaceTable *);
+void Filter_Load(InterfaceTable *);
+void MulAdd_Load(InterfaceTable *);
+void BinaryOp_Load(InterfaceTable *);
+void UnaryOp_Load(InterfaceTable *);
+void Delay_Load(InterfaceTable *);
+void Pan_Load(InterfaceTable *);
+void Noise_Load(InterfaceTable *);
+void Reverb_Load(InterfaceTable *);
+static int silent(const char *, ...) { return 0; }
+static void setRate(Rate &rate, double hz, int length) {
+    rate.mSampleRate = hz;
+    rate.mSampleDur = 1. / hz;
+    rate.mRadiansPerSample = twopi / hz;
+    rate.mBufLength = length;
+    rate.mBufDuration = length / hz;
+    rate.mBufRate = hz / length;
+    rate.mSlopeFactor = 1. / length;
+    rate.mFilterLoops = length / 3;
+    rate.mFilterRemain = length % 3;
+    rate.mFilterSlope = length > 2 ? 1. / rate.mFilterLoops : 0.;
+}
+struct Op {
+    Plugin *plugin;
+    int rate, special, nin, nout, *inputs, *outputRates;
+    float **audio;
+};
+struct Voice;
+struct Instrument {
+    const char *name;
+    int layer, constants, params, count;
+    Wire *values;
+    Op *ops;
+    Voice *pool;
+};
+struct Event {
+    int block, offset, lastBlock;
+    Instrument *instr;
+    float *controls;
+};
+struct Voice {
+    Graph graph; // Must be first, so Graph and Node callbacks can reach Voice.
+    Instrument *instr;
+    Voice *next;
+    bool fresh, ended;
+};
+static Voice *head;
+static Voice *tail;
+static Instrument *defs;
+static int eventCount, cursor, block;
+static Event *events;
+
+static void install() {
+    api.mSine = gSine;
+    api.mSineSize = kSineSize;
+    api.mCosecant = gInvSine;
+    api.mSineWavetable = gSineWavetable;
+    api.fPrint = silent;
+    api.fDefineUnit = add;
+    api.fDefineUnitCmd = [](const char *, const char *, UnitCmdFunc) { return true; };
+    api.fDefineBufGen = [](const char *, BufGenFunc) { return true; };
+    api.fDefinePlugInCmd = [](const char *, PlugInCmdFunc, void *) { return true; };
+    api.fRTAlloc = [](World *, size_t n) { return malloc(n); };
+    api.fRTRealloc = [](World *, void *p, size_t n) { return realloc(p, n); };
+    api.fRTFree = [](World *, void *p) { free(p); };
+    api.fNRTAlloc = malloc;
+    api.fNRTRealloc = realloc;
+    api.fNRTFree = free;
+    api.fClearUnitOutputs = [](Unit *u, int n) {
+        for (unsigned i = 0; i < u->mNumOutputs; i++)
+            memset(u->mOutBuf[i], 0, n * 4);
+    };
+    api.fDoneAction = [](int action, Unit *u) {
+        if (action == 2)
+            ((Voice *)u->mParent)->ended = true;
+    };
+    api.fNodeEnd = [](Node *node) { ((Voice *)node)->ended = true; };
+    world.ft = &api;
+    world.mSampleRate = SR;
+    world.mBufLength = Q;
+    world.mNumAudioBusChannels = Channels;
+    world.mNumOutputs = Channels;
+    world.mAudioBus = buses;
+    world.mAudioBusTouched = touched;
+    world.mNumRGens = 64;
+    world.mRGen = generators;
+    setRate(world.mFullRate, SR, Q);
+    setRate(world.mBufRate, double(SR) / Q, 1);
+    IO_Load(&api);
+    LF_Load(&api);
+    Osc_Load(&api);
+    Filter_Load(&api);
+    MulAdd_Load(&api);
+    BinaryOp_Load(&api);
+    UnaryOp_Load(&api);
+    Delay_Load(&api);
+    Pan_Load(&api);
+    Noise_Load(&api);
+    Reverb_Load(&api);
+}
+template <class T> static T *alloc(size_t n) { return (T *)calloc(n, sizeof(T)); }
+static const char *readName(int *&data) {
+    int len = *data++;
+    auto result = (const char *)data;
+    data += 1 + len / 4;
+    return result;
+}
+// Trusted little-endian graph and performance data generated by score.py.
+static int readScore(int *data) {
+    int count = *data++;
+    eventCount = *data++;
+    defs = alloc<Instrument>(count);
+    for (int d = 0; d < count; d++) {
+        Instrument &s = defs[d];
+        s.name = readName(data);
+        s.layer = *data++;
+        s.constants = *data++;
+        s.params = *data++;
+        s.count = *data++;
+        s.values = alloc<Wire>(s.constants);
+        for (int j = 0; j < s.constants; j++) {
+            Wire &w = s.values[j];
+            w.mScalarValue = *(float *)(data++);
+            w.mBuffer = &w.mScalarValue;
+        }
+        s.ops = alloc<Op>(s.count);
+        for (int j = 0; j < s.count; j++) {
+            Op &op = s.ops[j];
+            const char *pluginName = readName(data);
+            op.plugin = findPlugin(pluginName);
+            if (!op.plugin)
+                return (int)pluginName;
+            op.rate = *data++;
+            op.special = *data++;
+            op.nin = *data++;
+            op.nout = *data++;
+            op.inputs = data;
+            data += 2 * op.nin;
+            op.outputRates = data;
+            data += op.nout;
+            // Audio wires are scratch space. A voice consumes them before its
+            // successor starts. Control-rate values remain private to each note.
+            op.audio = alloc<float *>(op.nout);
+            for (int k = 0; k < op.nout; k++)
+                if (op.outputRates[k] == 2)
+                    op.audio[k] = alloc<float>(Q);
+        }
+    }
+    events = alloc<Event>(eventCount);
+    for (int i = 0; i < eventCount; i++) {
+        Event &e = events[i];
+        e.block = *data++;
+        e.offset = *data++;
+        e.instr = defs + *data++;
+        e.lastBlock = *data++;
+        e.controls = (float *)data;
+        data += e.instr->params;
+    }
+    return 0;
+}
+// Cache graph wiring separately from note state. Reuse the storage only after
+// all plugin destructors (including the OffsetOut tail) have finished.
+static Voice *wire(Instrument *s) {
+    Voice *v = alloc<Voice>(1);
+    v->instr = s;
+    Graph &g = v->graph;
+    g.mNode.mWorld = &world;
+    g.mNumControls = s->params;
+    g.mMapControls = alloc<float *>(s->params);
+    g.mControlRates = alloc<int>(s->params);
+    g.mNumUnits = s->count;
+    g.mUnits = alloc<Unit *>(s->count);
+    for (int i = 0; i < s->count; i++) {
+        Op &op = s->ops[i];
+        Unit *u = g.mUnits[i] = (Unit *)calloc(1, op.plugin->bytes);
+        u->mWorld = &world;
+        u->mParent = &g;
+        u->mParentIndex = i;
+        u->mNumInputs = op.nin;
+        u->mNumOutputs = op.nout;
+        u->mCalcRate = op.rate;
+        u->mSpecialIndex = op.special;
+        u->mRate = op.rate == 2 ? &world.mFullRate : &world.mBufRate;
+        u->mBufLength = u->mRate->mBufLength;
+        u->mInput = alloc<Wire *>(op.nin);
+        u->mInBuf = alloc<float *>(op.nin);
+        u->mOutput = alloc<Wire *>(op.nout);
+        u->mOutBuf = alloc<float *>(op.nout);
+        for (int k = 0; k < op.nin; k++) {
+            int src = op.inputs[2 * k], port = op.inputs[2 * k + 1];
+            Wire *w = src < 0 ? s->values + port : g.mUnits[src]->mOutput[port];
+            u->mInput[k] = w;
+            u->mInBuf[k] = w->mBuffer;
+        }
+        Wire *ow = alloc<Wire>(op.nout);
+        for (int k = 0; k < op.nout; k++) {
+            Wire *w = ow + k;
+            w->mFromUnit = u;
+            w->mCalcRate = op.outputRates[k];
+            w->mBuffer = w->mCalcRate == 2 ? op.audio[k] : &w->mScalarValue;
+            u->mOutput[k] = w;
+            u->mOutBuf[k] = w->mBuffer;
+        }
+    }
+    return v;
+}
+static void play(Event &e) {
+    Instrument *s = e.instr;
+    Voice *v = s->pool;
+    if (v)
+        s->pool = v->next;
+    else
+        v = wire(s);
+    Graph &g = v->graph;
+    v->ended = false;
+    v->fresh = true;
+    g.mControls = e.controls;
+    g.mSampleOffset = e.offset;
+    g.mRGen = generators;
+    for (int k = 0; k < s->params; k++)
+        g.mMapControls[k] = g.mControls + k;
+    if (s->layer == 16) {
+        v->next = nullptr;
+        if (tail)
+            tail->next = v;
+        else
+            head = v;
+        tail = v;
+    } else {
+        v->next = head;
+        head = v;
+        if (!tail)
+            tail = v;
+    }
+}
+static void recycle(Voice *v) {
+    Instrument *s = v->instr;
+    for (int i = 0; i < s->count; i++) {
+        auto stop = s->ops[i].plugin->stop;
+        if (stop)
+            stop(v->graph.mUnits[i]);
+    }
+    v->next = s->pool;
+    s->pool = v;
+}
+// The compiler emits a straight-line chain of UGen calls for each SynthDef.
+#include "kernels.h"
+
+static void calculate(Voice *v) {
+    Graph &g = v->graph;
+    if (v->fresh) {
+        v->fresh = false;
+        for (unsigned i = 0; i < g.mNumUnits; i++) {
+            Unit *u = g.mUnits[i];
+            Plugin *p = v->instr->ops[i].plugin;
+            memset(u + 1, 0, p->bytes - sizeof(Unit));
+            u->mDone = 0;
+            p->start(u);
+        }
+    }
+    // Several graphs can feed the same bus. Dispatch by SynthDef index.
+    process(int(v->instr - defs), g.mUnits);
+}
+
+// A seek only needs notes that can still contribute to the target. Retain
+// 250 ms for the shared peak follower, including the final OffsetOut vector.
+static void tick(int target) {
+    world.mBufCounter = block + 1;
+    while (cursor < eventCount && events[cursor].block == block) {
+        Event &e = events[cursor++];
+        if (target <= e.lastBlock)
+            play(e);
+    }
+    Voice **link = &head;
+    tail = nullptr;
+    while (*link) {
+        Voice *v = *link;
+        if (v->ended) {
+            *link = v->next;
+            recycle(v);
+        } else {
+            calculate(v);
+            tail = v;
+            link = &v->next;
+        }
+    }
+    ++block;
+}
+extern "C" {
+extern int program[];
+void seek(int frame) {
+    if (frame == block * Q && frame != 0)
+        return;
+    while (head) {
+        Voice *v = head;
+        head = v->next;
+        recycle(v);
+    }
+    tail = nullptr;
+    cursor = 0;
+    block = 0;
+    memset(touched, 0, sizeof(touched));
+    memset(buses, 0, sizeof(buses));
+    for (int k = 0; k < 64; k++)
+        generators[k].init(1234 + k);
+    int target = frame / Q;
+    // Skip silent history in one jump. The master is the only long-lived
+    // node. Start it on silence before the first retained note.
+    while (cursor < eventCount && events[cursor].block < target) {
+        Event &event = events[cursor];
+        if (event.instr->layer == 16)
+            play(event);
+        else if (event.lastBlock >= target)
+            break;
+        ++cursor;
+    }
+    block = target;
+    if (cursor < eventCount && events[cursor].block < target) {
+        block = events[cursor].block - 1;
+        while (block < target)
+            tick(target);
+    }
+}
+int init() {
+    install();
+    int error = readScore(program);
+    if (!error)
+        seek(0);
+    return error;
+}
+float *render(int frames) {
+    if (frames < 0 || frames > 16384 || frames % Q)
+        return nullptr;
+    for (int i = 0; i < frames; i += Q) {
+        tick(0);
+        for (int k = 0; k < Channels; k++) {
+            float *dest = output + k * frames + i;
+            if (touched[k] == world.mBufCounter)
+                memcpy(dest, buses + k * Q, Q * 4);
+            else
+                memset(dest, 0, Q * 4);
+        }
+    }
+    return output;
+}
+}

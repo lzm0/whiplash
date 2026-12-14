@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="icon" href="data:,">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>WHIPLASH · aespa — SuperCollider remake</title>
+<style>
+:root{--dark:#0b0c0d;--tile:#17191c;--line:#33363b;--silver:#f1f3f6;--muted:#abb0ba;--light:#63ff35;--mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:var(--silver);background:radial-gradient(ellipse 80% 90% at 50% 0%,#181a1e 0%,#101114 42%,#0a0b0d 95%)}
+main{width:min(1024px,92vw);margin:clamp(20px,4vh,48px) auto}
+svg{flex:none;display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;width:20px;height:20px}
+button,input{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button{border:1px solid transparent;background:transparent;border-radius:8px;padding:0;transition:background .14s,border-color .14s,color .14s}
+button:hover{background:#25282e;border-color:#575c65}
+button:active{transform:translateY(1px)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--light);outline-offset:3px}
+.row{display:flex;align-items:center}
+.micro{color:var(--muted);font:500 11px/1.2 var(--mono);letter-spacing:.075em;text-transform:uppercase}
+.identity{justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px}
+.brand{gap:9px;color:#eee;font-weight:670;font-size:14px;letter-spacing:-.02em}
+.brand svg{width:23px;height:22px;color:var(--light);stroke-width:2.2}
+.meta{display:flex;gap:16px;align-items:center}
+.meta span+span{border-left:1px solid #4d5159;padding-left:16px}
+#tracks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#tracks button{border-color:var(--line);background:var(--tile);font-size:14px;font-weight:600;height:47px;display:flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;letter-spacing:-.014em}
+#tracks button:hover{background:#22252c;border-color:#69717b}
+kbd{font:11px/1 var(--mono);border:1px solid #626771;border-radius:4px;padding:3px 5px;color:#c7ccd6}
+#tracks button[aria-pressed="true"]{background:var(--light);color:var(--dark);border-color:var(--light)}
+#tracks button[aria-pressed="true"] kbd{color:inherit;border-color:#329616}
+#timeline{position:relative;height:clamp(132px,17vh,165px);margin:18px auto 0;isolation:isolate;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:linear-gradient(0deg,#111315,#181a1e)}
+#timeline canvas,#seek{position:absolute;inset:0;width:100%;height:100%;margin:0}
+#seek{opacity:0;cursor:crosshair;touch-action:none;appearance:none;-webkit-appearance:none;padding:0;border:0}
+#seek::-webkit-slider-thumb{width:1px;height:100%;-webkit-appearance:none}
+#seek::-moz-range-thumb{width:1px;height:100%;border:0}
+#timeline:focus-within{outline:2px solid var(--light);outline-offset:3px}
+#tip{display:none;position:absolute;z-index:2;pointer-events:none;top:6px;transform:translateX(-50%);background:#090a0bea;border:1px solid #41454c;padding:4px 8px;font:11px var(--mono);border-radius:4px;white-space:nowrap}
+#timeline:hover #tip{display:block}
+#tip:empty{display:none!important}
+#transport{gap:10px;padding:17px 0 23px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#transport button{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;white-space:nowrap;font-size:13px;font-weight:580}
+#transport button[aria-pressed="true"]{color:var(--light);border-color:#4fb72e;background:#142d10}
+.nav{display:flex;align-items:center;gap:4px}
+.nav button,#mute{min-width:34px}
+#transport #play{border-radius:50%;height:48px;width:48px;background:var(--light);color:#10150b}
+#play:hover{box-shadow:0 0 0 4px #63ff3533}
+#play svg{fill:currentColor;stroke:none;width:23px;height:23px}
+#clock{font:500 14px var(--mono);letter-spacing:-.02em;white-space:nowrap}
+#clock span{color:#9297a2}
+#state{display:none}
+#state:not(:empty){display:block;position:absolute;top:6px;left:8px;right:auto;max-width:94%;background:#0a0b0df5;padding:6px 10px;border-radius:5px;font:12px/1.4 var(--mono);color:var(--light);pointer-events:none}
+#state.error{color:#ffae99;white-space:normal}
+.loops{gap:6px;margin-left:auto}
+#transport .loop{border-color:var(--line);padding:0 13px;line-height:1}
+.loop svg{width:16px;height:16px}
+.volume{margin-left:10px;gap:2px}
+#vol{accent-color:var(--light);width:82px;height:5px}
+#mute svg{width:18px}
+#chaptersHead{justify-content:space-between;margin:19px 0 11px}
+#chapterNow{color:var(--light)}
+#chapters{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+#chapters button{background:var(--tile);border-color:#2c2e34;text-align:left;padding:10px 12px;display:grid;gap:4px;font-size:13px;font-weight:560;line-height:1.25}
+#chapters button:hover{border-color:#646972;background:#272a2f}
+#chapters .time{color:#a4a9b4;font:11px var(--mono)}
+#chapters button[aria-current="true"]{background:#142d10;border-color:#55ce2e;color:var(--light)}
+#chapters button[aria-current="true"] .time{color:#a3ef85}
+#help{justify-content:space-between;gap:18px;margin-top:18px;font-size:12px;line-height:1.4;color:var(--muted)}
+.hints{white-space:nowrap}
+.hints kbd{padding:2px 4px;border-color:#444852}
+.hints span{margin-right:14px}
+.break{display:none}
+@media(max-width:975px){
+#tracks button{font-size:13px;gap:6px} #tracks kbd{font-size:10px;padding:2px 3px}
+#state{font-size:11px} #vol{width:66px} #clock{font-size:13px} #chapters button{padding:10px} 
+}
+@media(max-width:775px){
+.hints,#vol{display:none} .volume{margin-left:0}
+#transport{gap:7px} #transport .loop{padding:0 9px} #chapters button{padding:9px 8px}
+}
+@media(max-width:630px){
+main{width:min(92vw,540px);margin:18px auto} .identity{padding-bottom:11px} .brand{font-size:13px}.meta{gap:9px}.meta span+span{padding-left:9px}.meta .mode{display:none}.meta .mode+span{border:0;padding:0}
+
+#tracks{gap:5px}
+#tracks button{height:43px;font-size:clamp(12px,3.6vw,14px)}
+#tracks kbd{display:none}
+#timeline{height:120px;margin-top:12px}
+#clock{margin-left:auto}#clock .hundredths{display:none}.volume{margin-left:4px}
+#transport{padding:12px 0 15px;gap:4px 7px}
+#transport #play{width:45px;height:45px}.nav{gap:1px}
+#transport .loops{order:6;width:100%;margin-top:7px}
+#transport .loop{flex:1;height:36px}
+#chaptersHead{margin:14px 0 10px}
+#chapters{grid-template-columns:repeat(4,1fr);gap:5px}
+#chapters button{padding:8px;font-size:12px;gap:3px}
+#chapters button:nth-last-child(-n+2){grid-column:span 2}
+#help{font-size:11px;margin-top:14px}
+}
+@media(max-width:370px){#chapters button{font-size:11px} .meta{font-size:10px}.volume{margin:0}.nav button{min-width:30px}#clock{font-size:12px}}
+@media(min-width:780px) and (max-height:730px){
+main{margin:17px auto}.identity{padding-bottom:9px}#tracks button{height:46px}#timeline{height:126px;margin-top:14px}#transport{padding:13px 0 15px}#chaptersHead{margin:15px 0 10px}#chapters button{padding:9px 12px}#help{margin-top:14px}
+}
+/* Spectrum and waveform share a playhead. */
+main{margin:clamp(16px,2.4vh,32px) auto}
+#timeline{height:clamp(66px,8.8vh,91px);margin-top:12px}
+#transport{padding:13px 0 16px}
+#spectrum{margin-top:15px;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:radial-gradient(ellipse 74% 110% at 48% 110%,#101c16 0,#0d1110 50%,#0d0f11 90%)}
+.spectrumHead{gap:7px;padding:10px 12px 0 17px;position:relative;z-index:1}
+#spectrumTitle{font-size:14px;letter-spacing:-.015em;gap:9px;margin:0;font-weight:610}
+#spectrumTitle svg{color:var(--light);width:19px}
+.gesture{font-size:12px;color:#939ba1;padding-left:12px;margin-left:7px;border-left:1px solid var(--line)}
+.spectrumHead button{height:30px;min-width:30px;display:grid;place-items:center;border-radius:6px;color:#bbc2ca}
+.spectrumHead button:hover{color:white}
+.spectrumHead button svg{width:17px;height:17px}
+.windows{margin-left:auto;border:1px solid var(--line);padding:2px;border-radius:7px;gap:2px}
+.windows button{font:12px var(--mono);width:39px;height:24px;border-radius:4px}
+.windows [aria-pressed=true]{color:var(--light);background:#1d361b;border-color:#345932}
+#stage{position:relative;height:clamp(238px,29.7vh,348px);isolation:isolate}
+#surface{display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}
+#surface:focus-visible{outline:1px dashed var(--light);outline-offset:-4px}
+#surface:active{cursor:grabbing}
+#readout{position:absolute;pointer-events:none;z-index:1;background:#080c09f2;box-shadow:0 3px 10px #0006;white-space:nowrap;font:11px/1 var(--mono);border:1px solid #486147;padding:8px;border-radius:5px;color:#f0f5f0}
+#readout b{color:var(--light)}
+.srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(min-width:780px) and (max-height:780px){
+  .identity{padding-bottom:9px}
+  #stage{height:clamp(209px,30vh,235px)}
+  #tracks button{height:42px}#spectrum{margin-top:11px}#timeline{margin-top:9px;height:64px}
+  #transport{padding:10px 0 12px}#chaptersHead{margin:13px 0 9px}
+}
+@media(max-width:750px),(hover:none){.inspect{display:none}}
+@media(max-width:630px){
+  #spectrum{margin-top:11px}
+  .gesture{display:none}
+  .spectrumHead{padding:9px 7px 0 11px;gap:4px}
+  #spectrumTitle{font-size:13px;gap:6px}
+  #spectrumTitle svg{width:16px}
+  .windows button{width:30px;font-size:11px}
+  #stage{height:clamp(198px,29vh,260px)}
+  #timeline{margin-top:9px;height:63px}
+  #transport{padding:10px 0 13px}
+  #readout{font-size:10px}
+}
+@media(max-width:365px){
+  #spectrumTitle svg{display:none}
+  .windows button{width:26px;min-width:26px}
+  .spectrumHead{gap:2px}
+}
+body.enlarged main{width:min(96vw,1760px);margin:12px auto}
+body.enlarged :is(header,.hero,#chaptersHead,#chapters,footer){display:none}
+body.enlarged #stage{height:max(260px,calc(100svh - 333px))}
+body.enlarged #transport{border:0}
+body.enlarged #zoomView{color:var(--light)}
+@media(max-width:630px){body.enlarged #stage{height:max(245px,calc(100svh - 327px))}}
+.hero{display:flex;align-items:center;justify-content:space-between;margin:0;gap:5%;padding:clamp(14px,2vh,22px) .6%}
+.hero img{display:block;height:auto}
+.hero .release{width:min(51%,40vh,397px)}
+.hero .group{width:min(33%,27vh,263px);margin-top:1.25%}
+@media(max-height:780px) and (min-width:631px){.hero{padding:12px .5%}.hero .release{width:min(46%,309px)}.hero .group{width:min(30%,210px)}}
+@media(max-width:630px){.hero{padding:16px .5%}.hero .release{width:53%}.hero .group{width:33%}}
+/* Sound code */
+#soundCode{margin-top:16px;border:1px solid var(--line);border-radius:10px;background:#0e1012;overflow:hidden}
+body.enlarged #soundCode{display:none}
+#soundCode button:focus-visible{outline-offset:-3px}
+#soundCode h2{margin:0;font-size:14px}
+#codeToggle{gap:9px;padding:13px 16px;width:100%;border:0;border-radius:0;font-weight:610;letter-spacing:-.015em}
+#codeToggle .brackets{color:var(--light);width:19px}
+#codeContext{margin-left:5px;border-left:1px solid var(--line);padding-left:12px;color:var(--muted);font:400 12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;letter-spacing:0;text-align:left}
+#codeToggle .micro{margin-left:auto;font-size:10px}
+#soundCode .chevron{width:15px;height:15px;color:var(--muted);transition:transform .14s}
+#soundCode [aria-expanded=true] .chevron{transform:rotate(90deg);color:var(--light)}
+.layer{border-top:1px solid #25292c;--level:0}
+.codeRow{display:grid;width:100%;grid-template-columns:65px 70px 28px minmax(0,1fr) 80px 15px;align-items:center;gap:13px;padding:10px 16px;text-align:left;border:0;border-radius:0;box-shadow:inset 3px 0 rgb(99 255 53 / var(--level));background:linear-gradient(95deg,rgb(99 255 53 / calc(.18 * var(--level))),rgb(99 255 53 / calc(.035 * var(--level))))}
+.codeRow:hover,.codeRow[aria-expanded=true]{background-color:#ffffff0b}
+.layerName{font-size:13px;font-weight:570}
+.sounding .layerName,.sounding .hz{color:var(--light)}
+.meter{background:#303638;width:100%;height:12px;mask:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 7px);-webkit-mask:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 7px)}
+.meter::before{content:"";display:block;height:100%;background:var(--light);transform-origin:left;transform:scaleX(var(--level))}
+.hz,.lineNo,.reading,.filename{font:12px/1.45 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.hz,.lineNo{text-align:right;white-space:nowrap}
+.lineNo{color:#838c95;user-select:none;font-size:11px}
+#soundCode code{font:12.5px/1.55 var(--mono);color:#dce2e8}
+.codeRow code{overflow:hidden;white-space:pre;text-overflow:ellipsis;opacity:.8}
+.sounding .codeRow code,.codeRow:hover code,.codeRow[aria-expanded=true] code{opacity:1}
+.jsComment{color:#97a59d}.jsCall{color:#89ceff}.jsNum{color:#f3bd8a}.jsKey{color:#d7abfc}.jsVar{color:#92e2c7}
+.detail{background:#0b0d0f;border-top:1px solid var(--line);padding-bottom:10px}
+.info{gap:10px;justify-content:space-between;padding:12px 16px 0;color:#dce2e8;font-size:13px}
+.peak{flex:none;gap:8px;font:12px var(--mono);color:var(--light);padding:6px 9px;border-color:var(--line);border-radius:6px}
+.peak svg{width:13px;height:13px}
+.sourceHead{gap:6px 12px;justify-content:space-between;padding:10px 16px;flex-wrap:wrap}
+.filename{color:#b7c2ce;background:none;border:0;padding:2px 0}
+.band{color:#a0abb4;font:11px/1.45 var(--mono);margin-right:auto}
+.detail .definition code{font-weight:550}
+@media(max-width:550px){
+  .band{order:3;flex-basis:100%;font-size:10px}
+  .sourceHead{gap:3px 8px}
+}
+.sounding .reading{color:var(--light)}
+.presetView{padding:0 16px}
+.presetName{color:var(--light);font:500 12px/1.5 var(--mono);cursor:pointer;width:fit-content;padding:10px 0 4px}
+.presetName:hover{text-decoration:underline}
+.presetView img{display:block;width:min(100%,810px);height:auto;margin:8px 0;border-radius:5px}
+.presetView+.info{padding-top:5px}
+@media(max-width:660px){.presetView{padding:0 11px}}
+.description{line-height:1.5}
+.controls pre{padding:0 16px 12px;font:12px/1.5 var(--mono);max-height:24em;overflow:auto}
+.kernels{border-top:1px solid #303438;margin-top:10px}
+.kernels summary{overflow-wrap:anywhere;padding:12px 14px 4px;color:var(--light);font-size:13px;cursor:pointer;line-height:1.6}
+.kernels[open] summary{padding-bottom:12px}
+.kernels.active summary{box-shadow:inset 3px 0 var(--light);background:rgb(99 255 53 / .08)}
+.detail pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.jsLine{display:grid;grid-template-columns:28px minmax(0,1fr);gap:16px;padding:1px 16px;align-items:baseline}
+.jsLine.target{box-shadow:inset 3px 0 var(--light);background:rgb(99 255 53 / calc(.08 + .15 * var(--level)))}
+.target .lineNo{color:var(--light)}
+.detail pre+pre{margin-top:9px;padding-top:9px;border-top:1px dashed #303438}
+@media(max-width:980px){
+ .codeRow{grid-template-columns:58px 49px 24px minmax(0,1fr) 72px 15px;gap:9px;padding:10px 12px}
+ #soundCode code{font-size:11.5px}
+ .hz{font-size:11px}
+}
+@media(max-width:830px){
+ .codeRow code{white-space:pre-wrap;overflow-wrap:anywhere}
+}
+@media(max-width:660px){
+ #soundCode{margin-top:11px}
+ #codeToggle{padding:10px 11px;gap:5px 7px;flex-wrap:wrap;font-size:13px}
+ #codeContext{order:1;flex:0 0 100%;border:0;padding:0;margin:0;font-size:11px}
+ #codeToggle .micro{font-size:9px}
+ .codeRow{padding:10px 11px;grid-template-columns:56px 1fr 25px auto 15px;gap:5px 9px}
+ .meter{width:min(100%,63px);height:10px}
+ .codeRow .lineNo{grid-column:1;grid-row:2;text-align:left}
+ .codeRow .hz{grid-column:4}
+ .codeRow code{grid-area:2 / 1 / 3 / -1;margin-left:25px;line-height:1.45}
+ .info,.sourceHead{padding:10px 11px 0;flex-wrap:wrap;font-size:12px}
+ .sourceHead{padding-bottom:8px}
+ .jsLine{grid-template-columns:28px minmax(0,1fr);gap:9px;padding:1px 11px}
+ .filename,.reading,.peak{font-size:11px}
+ #soundCode code{font-size:11px}
+}
+/* Keep pause and the clock within reach while reading longer definitions. */
+@media(min-height:520px){
+  body:not(.enlarged) #transport{position:sticky;top:0;z-index:3;background:#0e1012}
+  #soundCode button,#chapters button{scroll-margin-top:88px}
+}
+@media(min-height:520px) and (max-width:660px){
+  #soundCode button,#chapters button{scroll-margin-top:130px}
+}
+
+@media(prefers-reduced-motion:no-preference){
+  .layerName,.hz,.reading,.target .lineNo{transition:color 70ms}
+  .codeRow code{transition:opacity 70ms}
+}
+#play:disabled{opacity:.55;cursor:wait}
+.mixBar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#14171a;border-top:1px solid #262c2f;padding:7px 15px;min-height:45px}
+#mixStatus{color:#bdc6c9;font-size:12px}
+#resetMix{padding:6px 11px;background:#1b201e;border-color:#36483d;font-size:12px;color:var(--light);white-space:nowrap}
+#resetMix:hover{border-color:var(--light)}
+#resetMix:disabled{color:#929999;border-color:var(--line);background:none;cursor:default}
+.layerHead{display:flex;align-items:stretch;box-shadow:inset 3px 0 rgb(99 255 53 / var(--level))}
+.layerHead .codeRow{flex:1;min-width:0;padding-left:8px;box-shadow:none}
+.layerSolo{display:grid;place-items:center;min-width:46px;min-height:44px;border:0;color:#c7d2cf}
+.layerSolo span{padding:4px 6px;border-radius:5px;border:1px solid #404a46;font:600 11px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.layerSolo:hover span{border-color:var(--light);color:var(--light)}
+.layerSolo[aria-pressed=true] span{background:var(--light);border-color:var(--light);color:#0b1709}
+.layerSwitch{display:grid;align-items:center;justify-content:center;min-width:54px;min-height:42px;border:0;border-radius:0}
+.layerSwitch::before,.layerSwitch::after{content:"";grid-area:1/1;box-sizing:border-box;border-radius:14px}
+.layerSwitch::before{width:32px;height:18px;border:1px solid #5b6067;background:#33373b}
+.layerSwitch::after{justify-self:start;margin-left:3px;width:12px;height:12px;background:#c2c9ce;transition:transform .12s}
+.layerSwitch[aria-checked=true]::before{background:var(--light);border-color:var(--light)}
+.layerSwitch[aria-checked=true]::after{transform:translateX(14px);background:#0b1709}
+.mixBar[hidden],.layerSwitch[hidden],.layerSolo[hidden]{display:none}
+.layerSolo[hidden]+.codeRow{padding-left:16px}
+.layer.off .codeRow code,.layer.off .layerName{opacity:.58}
+.layer.off .meter{background:#272b2f}
+#soundCode .layer.off .codeRow:hover code{opacity:.9}
+@media(max-width:1000px){.codeRow code{white-space:pre-wrap;overflow-wrap:anywhere}}
+@media(max-width:660px){
+  .layerSwitch{min-width:44px;min-height:48px}
+  .layerHead .codeRow{padding-left:6px;grid-template-columns:56px minmax(0,1fr) auto 15px;column-gap:6px}
+  .layerHead .codeRow .hz{grid-column:3}
+  .layerHead .codeRow code{margin-left:30px}
+  .layerSolo[hidden]+.codeRow{padding-left:11px}
+  .mixBar{padding:6px 10px}
+  #mixStatus,#resetMix{font-size:11px}
+  #resetMix{padding:8px 10px}
+}
+#mixNote{position:absolute;left:10px;top:7px;pointer-events:none;padding:3px 6px;background:#0e1012df;color:#ced8d4;font:11px var(--mono);border-radius:4px}
+#hearSolo{padding:7px 10px;color:var(--light);border-color:#425b3a;white-space:nowrap;font-size:12px}
+#hearSolo[hidden]{display:none}
+#mixStatus{flex:1}
+@media(max-width:660px){
+  .layerHead .codeRow code{white-space:pre;margin-left:27px;font-size:10px}
+  .layerHead .codeRow{grid-template-columns:48px minmax(0,1fr) auto 14px;row-gap:2px;padding-block:9px}
+  .layerHead .codeRow .lineNo{font-size:10px}
+  .layerHead .meter{max-width:100%}
+  .mixBar{gap:6px}
+  #hearSolo,#resetMix{font-size:11px;padding:9px 7px}
+}
+</style>
+<link rel="preload" as="script" href="analysis.js?v=6">
+</head>
+<body>
+<main>
+<header class="identity row">
+<div class="brand row"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 11v2m4-6v10M10 2v20M14 6v12M18 4v16m4-11v6"/></svg> SoundMatch</div>
+<div class="meta micro"><span class="mode">SC + Wasm</span><span>126 BPM</span><span id="duration">03:03</span></div>
+</header>
+<!-- Original white vector marks from the Warner Music Japan Whiplash campaign. -->
+<h1 class="hero">
+  <img class="release" alt="Whiplash" src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyBpZD0iX+ODrOOCpOODpOODvF8yIiBkYXRhLW5hbWU9IuODrOOCpOODpOODvF8yIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NjQuOTEgMjA2LjkiPgogIDxkZWZzPgogICAgPHN0eWxlPgogICAgICAuY2xzLTEgewogICAgICAgIGZpbGw6ICNmZmY7CiAgICAgIH0KICAgIDwvc3R5bGU+CiAgPC9kZWZzPgogIDxnIGlkPSJf66CI7J207Ja0XzEiIGRhdGEtbmFtZT0i66CI7J207Ja0XzEiPgogICAgPGc+CiAgICAgIDxwb2x5Z29uIGNsYXNzPSJjbHMtMSIgcG9pbnRzPSI1ODYuMiAxMDIuODUgNDU5Ljg2IDEwMi44NSA0NTQuMjkgMTEwLjAyIDU0MC4xNiAxMTAuMDIgNTIxLjQxIDEzNi45NSA1NjIuMTUgMTM2Ljk1IDU3MC42NSAxMjQuODkgNjE5LjcxIDEyNC44OSA2MTEuMSAxMzYuOTUgNjQ3LjY4IDEzNi45NSA2NjQuOTEgMTEyLjgyIDU3OS4xNiAxMTIuODIgNTg2LjIgMTAyLjg1Ii8+CiAgICAgIDxwb2x5Z29uIGNsYXNzPSJjbHMtMSIgcG9pbnRzPSI0NTIuMjYgMTEyLjg2IDQ0Mi44OSAxMjQuODkgNTEyLjcxIDEyNC44OSA1MTAuNiAxMjcuODQgNDM0LjY4IDEyNy44NCA0NDYuMTMgMTEyLjg2IDM1MS43NyAxMTIuODYgMzIwLjk1IDEyNy44NCAyOTYuNjYgMTI3Ljg0IDMxNS45MyA5OS4zNCAyNjkuODYgOTkuMzQgMjQ0LjA2IDEzNi45NSAzNDYuOTEgMTM2Ljk1IDM4MS42IDEyMC4wOSAzODYuOTEgMTIwLjA5IDM3My4zOCAxMzYuOTUgNTE1Ljc1IDEzNi45NSA1MzIuOTUgMTEyLjg2IDQ1Mi4yNiAxMTIuODYiLz4KICAgICAgPHBvbHlnb24gY2xhc3M9ImNscy0xIiBwb2ludHM9IjMxOC44MyA5NS40MyAzMzIuNTcgNzUuODMgMjA3Ljk5IDc1LjgzIDE2My4yNSAxMjcuODQgMTU2Ljg2IDEyNy44NCAxOTIuMDMgNzUuODMgMTc0Ljc2IDc1LjgzIDIyNi4xMiAwIDE5My43MiAwIDEzMC4zNSA5NC41NiAxMDcuODIgMTIwLjIgMTA3LjExIDEyMC4yIDEzNyA3NS44MyAxMDMuMzYgNzUuODMgNjguMDcgMTE1LjIxIDY3LjA4IDExNS4yMSAxMjMuNjcgMzIuNzYgODcuNDEgMzIuNzYgMCAxNjUuNTYgMzAuOTEgMTY1LjU2IDkzLjIxIDk2Ljg0IDkzLjk4IDk2Ljg0IDY3LjY3IDEzNi45NiAxMDAuMjYgMTM2Ljk5IDEzNy41IDk0LjU2IDE0Ni45IDk0LjU2IDEwOC4zNSAxNTEuNTggMTQwLjgxIDE1MS41OCAxNTAuNyAxMzYuOTUgMTg3LjU2IDEzNi45NSAyMzQuMjQgODIuNjggMjgxLjE5IDgyLjY4IDI3OC4wNCA4Ni44MiAyMzQuNjkgODYuODIgMTUzLjUgMjA2LjkgMTg3LjkxIDIwNi45IDI2My4yIDk1LjU2IDMxOC44MyA5NS40MyIvPgogICAgPC9nPgogIDwvZz4KPC9zdmc+">
+  <img class="group" alt="aespa" src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyBpZD0iX+ODrOOCpOODpOODvF8yIiBkYXRhLW5hbWU9IuODrOOCpOODpOODvF8yIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MDEuNzkgMTMxLjA2Ij4KICA8ZGVmcz4KICAgIDxzdHlsZT4KICAgICAgLmNscy0xIHsKICAgICAgICBmaWxsOiAjZmZmOwogICAgICB9CiAgICA8L3N0eWxlPgogIDwvZGVmcz4KICA8ZyBpZD0iX+ugiOydtOyWtF8xIiBkYXRhLW5hbWU9IuugiOydtOyWtF8xIj4KICAgIDxnPgogICAgICA8cG9seWdvbiBjbGFzcz0iY2xzLTEiIHBvaW50cz0iMjA0LjM1IDM3LjEgMTk2LjQ0IDQ5LjEyIDI1Mi4wNCA0OS4xMiAyNDkuNjkgNTIuNjggMTk0LjA5IDUyLjY4IDE4OC41MyA2MS4xMiAyNzYuNDcgNjEuMTIgMjkyLjI3IDM3LjEgMjA0LjM1IDM3LjEiLz4KICAgICAgPHBhdGggY2xhc3M9ImNscy0xIiBkPSJNMzk5LjI5LDM3LjFsLTE1LjgsMjQuMDJoNTkuNjVsNS41NS04LjQ0aC0zMi4zM2wyLjM0LTMuNTZoMzcuMWwtNy45LDEyLDMxLjU4LS4xNSwyMi4zLTMzLjgxSDIwMC44OUwyMTcuNjEsMGgtNzYuMDdsLTI0LjQ4LDM4LjcyaC01LjY2TDEzNi4zMywwSDU3LjU0cy01Ljg5LDguOTUtNS44OSw4Ljk1aDQyLjg0bC0xOC4zNywyOC4xNC00MC44Ny4wNEwwLDg5LjcyaDc4LjU2bDI2LjE1LTQwLjYyaDgyLjk4czcuOTEtMTIuMDEsNy45MS0xMi4wMWgtNDIuNTlsMS43OS0yLjg0aDE5OC40NWwtMS44NiwyLjg0aC0xNy4wMywwcy0zNS4wMSwwLTM1LjAxLDBsLTYxLjE5LDkzLjk3aDM1LjAxbDU0LjE1LTgzLjE1aDU4LjAxbDguOTUtMTMuNjZoNzEuMzNsLTEuODcsMi44NGgtNjQuNDNaTTY4LjI3LDQ5LjExbC0yMi40NiwzNC4zOWgtNi4zMWwyMi42My0zNC4zOWg2LjEzWk0xNzIuMjgsNi41NWg2LjEybC0xMi43MSwyMC42aC02LjQxbDEzLTIwLjZaIi8+CiAgICA8L2c+CiAgPC9nPgo8L3N2Zz4=">
+</h1>
+<nav id="tracks" aria-label="Audio source"></nav>
+<section id="spectrum" aria-labelledby="spectrumTitle">
+  <div class="row spectrumHead">
+    <h2 id="spectrumTitle" class="row">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 9 4-2 3 1 4-6 4 4 5 1M2 14l4-2 3 1 4-6 4 4 5 1M2 19l4-2 3 1 4-6 4 4 5 1"/></svg>
+      3D spectrogram
+    </h2>
+    <span class="gesture">Drag to rotate<span class="inspect"> · Hover to inspect</span></span>
+    <div class="row windows" role="group" aria-label="Time window">
+      <button data-seconds="2" aria-pressed="false" title="Show the next 2 seconds">2s</button>
+      <button data-seconds="4" aria-pressed="true" title="Show the next 4 seconds">4s</button>
+      <button data-seconds="8" aria-pressed="false" title="Show the next 8 seconds">8s</button>
+    </div>
+    <button id="homeView" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8.3 8.3 0 1 1 .5 7M4 3v6h6"/></svg></button>
+    <button id="zoomView" aria-label="Expand spectrogram" aria-pressed="false" title="Expand spectrogram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
+  </div>
+  <div id="stage"><span id="mixNote" hidden></span>
+    <canvas id="surface" tabindex="0" aria-label="3D spectrogram" aria-describedby="directions"></canvas>
+    <div id="readout" hidden></div>
+    <span class="srOnly" id="directions">Time runs left to right from the playhead. Each ridge shows the level of one frequency band over time in dBFS. Frequency increases from front to back on a logarithmic scale. Hover or tap to inspect, drag or use arrow keys to rotate, and press Home to reset.</span>
+  </div>
+</section>
+<div id="timeline">
+<canvas aria-hidden="true"></canvas>
+<input type="range" min="0" step=".001" value="0" id="seek" aria-label="Playback position">
+<div id="tip"></div>
+<div id="state" role="status">Loading spectrogram…</div>
+</div>
+<div id="transport" class="row">
+<div class="nav">
+<button id="prev" aria-label="Previous section" title="Previous section"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 5 9 12l10 7z" fill="currentColor"/></svg></button>
+<button disabled id="play" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M6 3L21 12L6 21Z"/></svg></button>
+<button id="next" aria-label="Next section" title="Next section"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14M5 5l10 7-10 7z" fill="currentColor"/></svg></button>
+</div>
+<div id="clock"><output id="time">0:00.0</output><span id="total"></span></div>
+<div class="loops row">
+<button class="loop" id="part" aria-pressed="false" title="Loop the current section (L)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V8a3 3 0 013-3h12l-3-3m3 3-3 3M20 14v2a3 3 0 01-3 3H5l3-3m-3 3 3 3M10 12h4"/></svg>Loop section</button>
+<button class="loop" id="all" aria-pressed="false" title="Loop the entire song (R)">Loop all</button>
+</div>
+<div class="volume row">
+<button id="mute" title="Mute (M)" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="speaker" d="M16 8a6 6 0 010 8m3-11a10 10 0 010 14"/></svg></button>
+<input id="vol" aria-label="Player volume" type="range" min="0" max="1" step="0.01" value=".78">
+</div>
+</div>
+<section id="soundCode" aria-label="Sound code">
+  <h2><button type="button" id="codeToggle" class="row" aria-expanded="true" aria-controls="codeLayers">
+    <svg class="brackets" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 1 12l5 6M18 6l5 6-5 6M15 3 9 21"/></svg>
+    Instruments &amp; code
+    <span id="codeContext"></span>
+    <span class="micro">SuperCollider</span>
+    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+  </button></h2>
+  <div class="mixBar" id="mixBar">
+    <span id="mixStatus" role="status"></span>
+    <button type="button" id="hearSolo" hidden></button>
+    <button type="button" id="resetMix">Reset mix</button>
+  </div>
+  <div id="codeLayers"></div>
+  <template id="layerTemplate">
+    <div class="layer">
+      <div class="layerHead">
+        <button class="layerSwitch" type="button" role="switch" aria-checked="false"></button>
+        <button class="layerSolo" type="button" aria-pressed="false"><span>Solo</span></button>
+        <button type="button" class="codeRow" aria-expanded="false">
+        <span class="layerName"></span>
+        <span class="meter" aria-hidden="true"></span>
+        <span class="lineNo" aria-hidden="true"></span>
+        <code></code>
+        <span class="hz"></span>
+        <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
+      </div>
+      <div class="detail" hidden>
+        <div class="row info">
+          <span class="description"></span>
+          <button type="button" class="peak row" title="Seek to this layer’s loudest moment">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17h4l4-13 4 16 3-10 2 7h3"/></svg>
+            <span></span>
+          </button>
+        </div>
+        <div class="row sourceHead"><span class="filename"></span><span class="band"></span><span class="reading"></span></div>
+      </div>
+    </div>
+  </template>
+</section>
+<div class="row micro" id="chaptersHead"><span>Sections</span><span id="chapterNow"></span></div>
+<nav id="chapters" aria-label="Song sections"></nav>
+<footer class="row" id="help">
+<div>16 SuperCollider instruments in WebAssembly.</div>
+<div class="hints"><span><kbd>Space</kbd> Play / pause</span><kbd>←</kbd> <kbd>→</kbd> 5 s</div>
+</footer>
+<noscript>Open this file in a browser with JavaScript enabled.</noscript>
+</main>
+
+<script src="analysis.js?v=6"></script>
+<script src="player.js?v=7"></script>
+</body></html>
